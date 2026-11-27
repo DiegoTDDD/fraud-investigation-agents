@@ -7,6 +7,8 @@ evidence it relies on, so a rejection is specific enough for the Reporter to act
 
 from __future__ import annotations
 
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fraud_agents.schema import Check, Critique, Evidence, Report
@@ -55,6 +57,92 @@ def supported_patterns(sig: dict[str, Any]) -> list[str]:
     if sig.get("away_from_home") and sig.get("model_flagged"):
         out.append("impossible_travel")
     return out
+
+
+# What a summary can claim, and the signal that must back the claim. A claim inside a negation
+# ("no micro-charges", "not flagged") is not a claim. Patterns are on the summary's words; the
+# signals come from the evidence data.
+CLAIMS: dict[str, tuple[str, str]] = {
+    "micro_burst": (r"micro[- ]?charges?|card[- ]testing|small test (?:charges|purchases)",
+                    "a burst of micro-charges"),
+    "high_amount": (r"several times (?:above|higher|the)|far above|extreme amount"
+                    r"|(?:high|large|unusual) amount", "an extreme amount"),
+    "away_from_home": (r"outside (?:the|its|the card's) home city|away from (?:the )?home"
+                       r"|far from (?:the|its) home", "a purchase away from home"),
+    "model_flagged": (r"\bmodel (?:flags|flagged)\b|\bflagged by the (?:fraud )?model\b",
+                      "a purchase the fraud model flagged"),
+}  # fmt: skip
+# "no evidence of a micro-charge burst, an extreme amount, or a flagged purchase away from home"
+# negates the whole list, up to the end of the sentence or a "but".
+NEGATION = re.compile(
+    r"\b(?:no|not|none|without|zero|0|neither|nor)\b(?:(?!\b(?:but|however)\b)[^.;]){0,90}$",
+    re.IGNORECASE,
+)
+NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+EVIDENCE_ID = re.compile(r"\[?\b(E\d+)\b\]?")
+DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?|\b\d{1,2}:\d{2}\b")
+IDENTIFIER = re.compile(r"\b\w*[A-Za-z_]\w*\d\w*\b|\b\d+[A-Za-z_]\w*\b")
+
+
+def _claims(summary: str) -> set[str]:
+    """Which signals the summary asserts, ignoring negated mentions."""
+    out = set()
+    for signal, (pattern, _) in CLAIMS.items():
+        for m in re.finditer(pattern, summary, re.IGNORECASE):
+            if not NEGATION.search(summary[: m.start()]):
+                out.add(signal)
+    return out
+
+
+def _numbers(text: str) -> list[tuple[str, Decimal, int]]:
+    text = re.sub(r"(\d)x\b", r"\1 x", text)  # "4.92x the 95th percentile" is the number 4.92
+    text = IDENTIFIER.sub(" ", DATETIME.sub(" ", EVIDENCE_ID.sub(" ", text)))
+    out = []
+    for m in NUMBER.finditer(text):
+        digits = m.group(0).replace(",", "")
+        decimals = len(digits.split(".")[1]) if "." in digits else 0
+        try:
+            out.append((m.group(0), Decimal(digits), decimals))
+        except InvalidOperation:
+            continue
+    return out
+
+
+def _evidence_values(evidence: list[Evidence]) -> list[Decimal]:
+    # The rule thresholds count as sources: the Critic itself tells the Reporter about them.
+    values = [Decimal(repr(x)) for x in (MIN_MICRO_CHARGES, HIGH_AMOUNT_RATIO, HIGH_AMOUNT_FLOOR)]
+    for e in evidence:
+        values += [v for _, v, _ in _numbers(e.fact)]
+        for v in e.data.values():
+            if isinstance(v, int | float) and not isinstance(v, bool):
+                values.append(Decimal(repr(v)))
+    return values
+
+
+def summary_problems(summary: str, evidence: list[Evidence], sig: dict[str, Any]) -> list[str]:
+    """The summary must say what the evidence says (eval run 2, case c18: an approved report's
+    summary cited micro-charges that E3 rules out, and a 2,000 km trip E4 puts at 1,894 km)."""
+    problems = []
+    ids = {e.id for e in evidence}
+    unknown = sorted({i for i in EVIDENCE_ID.findall(summary) if i not in ids})
+    if unknown:
+        problems.append(f"The summary cites evidence that does not exist: {', '.join(unknown)}.")
+    for signal in sorted(_claims(summary)):
+        if sig.get(signal) is False:
+            problems.append(f"The summary claims {CLAIMS[signal][1]}, but the evidence does not "
+                            "show that; describe only what the evidence shows.")  # fmt: skip
+    values = _evidence_values(evidence)
+    wrong = []
+    for text, value, decimals in _numbers(summary):
+        if decimals == 0 and value <= 10:
+            continue  # "5 purchases", "3x": too ambiguous to check
+        step = Decimal(1).scaleb(-decimals)
+        if not any(abs(v - value) < step or abs(v * 100 - value) < step for v in values):
+            wrong.append(text)
+    if wrong:
+        problems.append(f"The summary uses numbers that are in no evidence: {', '.join(wrong)}; "
+                        "copy them from the evidence.")  # fmt: skip
+    return problems
 
 
 def critique(report: Report, evidence: list[Evidence]) -> Critique:
@@ -108,6 +196,14 @@ def critique(report: Report, evidence: list[Evidence]) -> Critique:
     if report.fraud_type in {"impossible_travel", "high_amount"} and sig.get("micro_burst"):
         problems.append("The micro-charge burst points to card_testing, not "
                         f"{report.fraud_type}.")  # fmt: skip
+
+    wording = summary_problems(report.summary, evidence, sig)
+    if wording and not problems:
+        # Eval run 2 approved 12 of 30 reports whose summary misstated the evidence. When only
+        # the wording is wrong, say so, so the Reporter fixes the text, not the verdict.
+        wording.append("The verdict and fraud_type are supported: keep them and rewrite only the "
+                       "summary.")  # fmt: skip
+    problems += wording
 
     for check in ALWAYS_REQUIRED:  # no verdict without the card's normal behaviour and the model
         if check not in sig["checks"]:

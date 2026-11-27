@@ -33,11 +33,19 @@ from sec_mcp_agent.fraud.server import build_server as fraud_server  # noqa: E40
 from fraud_agents.activity_server import build_server as activity_server  # noqa: E402
 from fraud_agents.activity_server import load_store  # noqa: E402
 from fraud_agents.baselines import model_only, rules_only  # noqa: E402
+from fraud_agents.critic import signals, summary_problems  # noqa: E402
 from fraud_agents.graph import Investigator, single_agent  # noqa: E402
 from fraud_agents.schema import Report  # noqa: E402
 
 SYSTEMS = ["model_only", "rules_only", "single_agent", "graph"]
 EVAL = ROOT / "eval"
+
+
+def summary_ok(report: Report | None, evidence: list) -> bool | None:
+    """Does the free-text summary say only what the evidence shows (critic.summary_problems)?"""
+    if report is None:
+        return None
+    return not summary_problems(report.summary, evidence, signals(evidence))
 
 
 def score(case: dict, report: Report | None) -> dict[str, bool]:
@@ -57,6 +65,9 @@ def summarize(rows: list[dict]) -> dict[str, Any]:
             "errors": sum(x.get("error") is not None for x in s),
             "median_seconds": round(statistics.median(x["seconds"] for x in s), 2),
         }
+        ok = [x["summary_ok"] for x in s if x.get("summary_ok") is not None]
+        if system in {"single_agent", "graph"} and ok:
+            out[system]["summary_faithful_rate"] = round(sum(ok) / len(ok), 3)
     by_kind: dict[str, dict[str, list[bool]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         kind = r["expected_type"] + (" (hard)" if r["difficulty"].startswith("hard") else "")
@@ -79,6 +90,15 @@ def summarize(rows: list[dict]) -> dict[str, Any]:
         "broken_by_rework": sum(r["broken_by_rework"] for r in rows),
     }
     return out
+
+
+def summary_lines(summary: dict) -> list[str]:
+    """How often the free-text summary says only what the evidence shows."""
+    rates = {s: summary[s].get("summary_faithful_rate") for s in ("single_agent", "graph")}
+    if all(v is None for v in rates.values()):
+        return []
+    return [f"- Summaries that state only what the evidence shows: single agent "
+            f"{100 * (rates['single_agent'] or 0):.0f}%, graph {100 * (rates['graph'] or 0):.0f}%"]  # fmt: skip
 
 
 def write_markdown(summary: dict, rows: list[dict], model: str) -> None:
@@ -115,6 +135,7 @@ def write_markdown(summary: dict, rows: list[dict], model: str) -> None:
         f"- Cases the rework turned from wrong to right: {g['fixed_by_rework']}; from right to "
         f"wrong: {g['broken_by_rework']}",
         f"- Mean LLM calls per case: {g['mean_llm_calls']}",
+        *summary_lines(summary),
         "", "## Per case", "",
         "| Case | Expected | Difficulty | rules | single agent | graph | Rounds |",
         "| --- | --- | --- | --- | --- | --- | --- |",
@@ -182,6 +203,7 @@ async def run(args: argparse.Namespace) -> None:
                 row["systems"][name] = {
                     "label": f"{rep.verdict}/{rep.fraud_type}" if rep else "error",
                     "score": score(case, rep), "seconds": round(secs, 2), "error": err,
+                    "summary_ok": summary_ok(rep, evidence) if name == "single_agent" else None,
                 }  # fmt: skip
             t0 = time.perf_counter()
             try:
@@ -192,6 +214,7 @@ async def run(args: argparse.Namespace) -> None:
                 row["systems"]["graph"] = {
                     "label": f"{inv.report.verdict}/{inv.report.fraud_type}", "score": final,
                     "seconds": round(time.perf_counter() - t0, 2), "error": None,
+                    "summary_ok": summary_ok(inv.report, inv.evidence),
                 }  # fmt: skip
                 first_ok = score(case, first)["pattern"] if first else final["pattern"]
                 row["fixed_by_rework"] = final["pattern"] and not first_ok

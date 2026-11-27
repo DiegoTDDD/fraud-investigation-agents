@@ -77,3 +77,42 @@ def test_rules_baseline_order():
 def test_the_model_score_is_always_required():
     c = critique(report("legitimate", "none", ["E2"]), ev(checks=("card_profile",)))
     assert c.missing_checks == ["model_score"]
+
+
+def test_c18_summary_that_misstates_the_evidence_is_rejected():
+    """Eval run 2, c18: approved, but the summary cites micro-charges E3 rules out and a
+    2,000 km trip E4 puts at 1,894 km."""
+    evidence = ev(city="Fortaleza", home="Belo Horizonte", flagged=True)
+    evidence[1] = evidence[1].model_copy(update={"fact": "home city Belo Horizonte"})
+    evidence.append(Evidence(id="E5", check="last_location", fact="1894 km from Fortaleza",
+                             data={"distance_km": 1894.0}))  # fmt: skip
+    good = report(kind="impossible_travel", ids=["E2", "E5"]).model_copy(
+        update={"summary": "The purchase is outside the home city, 1894 km from the previous one "
+                "[E5], and the fraud model flags it [E4]."})  # fmt: skip
+    assert critique(good, evidence).approved
+    bad = good.model_copy(update={"summary": (
+        "The purchase is outside the card's home city, with a travel distance of 2,100 km. The "
+        "card also made several micro-charges within minutes before the alert.")})  # fmt: skip
+    c = critique(bad, evidence)
+    assert not c.approved
+    text = " ".join(c.problems)
+    assert "burst of micro-charges" in text and "2,100" in text
+    assert "keep them and rewrite only the summary" in text
+
+
+@pytest.mark.parametrize(("summary", "phrase"), [
+    ("The amount is several times above the 95th percentile.", "an extreme amount"),
+    ("The fraud model flagged this purchase.", "fraud model flagged"),
+    ("The purchase was made away from home.", "away from home"),
+    ("See [E9].", "does not exist"),
+])  # fmt: skip
+def test_each_summary_claim_needs_its_evidence(summary, phrase):
+    rep = report("legitimate", "none", ["E2"]).model_copy(update={"summary": summary})
+    assert phrase in " ".join(critique(rep, ev()).problems)
+
+
+def test_negated_claims_are_not_claims():
+    rep = report("legitimate", "none", ["E2"]).model_copy(update={"summary": (
+        "There is no evidence of a micro-charge burst, an extreme amount, or a flagged purchase "
+        "away from home; the purchase is not flagged by the fraud model.")})  # fmt: skip
+    assert critique(rep, ev()).approved
