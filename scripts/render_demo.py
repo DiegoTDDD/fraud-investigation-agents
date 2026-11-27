@@ -1,17 +1,20 @@
 """Render an animated terminal demo (GIF and MP4) of one recorded investigation.
 
-Frames are drawn from eval/results.json: the alert, the Planner's hypotheses and checks, the
+Frames are drawn from a recorded run (by default eval run 2, eval/history/run2/results.json,
+the run the published demo shows): the alert, the Planner's hypotheses and checks, the
 evidence the Researcher gathered through the MCP tools, each report the Reporter wrote and the
 Critic's decision on it. Nothing is typed by hand, so the demo shows exactly what the
-evaluation recorded. The free-text summary is left out: the Critic checks the verdict, the fraud
-type and the cited evidence, not the prose.
+evaluation recorded. The free-text summary is left out: in run 2 the Critic did not check it
+yet (ADR 0006).
 
-    python scripts/render_demo.py c18 c28      # writes docs/demo.gif and docs/demo.mp4
+    python scripts/render_demo.py c18 c28                          # run 2, the published demo
+    RESULTS=eval/results.json python scripts/render_demo.py c18    # the latest run
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -147,7 +150,8 @@ def render(rows: list[dict], gif: Path, mp4: Path) -> None:
 
 def main() -> None:
     ids = sys.argv[1:] or ["c18", "c28"]
-    results = json.loads((ROOT / "eval" / "results.json").read_text(encoding="utf-8"))
+    path = ROOT / os.environ.get("RESULTS", "eval/history/run2/results.json")
+    results = json.loads(path.read_text(encoding="utf-8"))
     by_id = {r["id"]: r for r in results["rows"]}
     render([by_id[i] for i in ids], ROOT / "docs" / "demo.gif", ROOT / "docs" / "demo.mp4")
     print("wrote docs/demo.gif and docs/demo.mp4")

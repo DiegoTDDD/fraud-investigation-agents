@@ -11,7 +11,7 @@ rules and a single LLM call. Everything runs free: a local 3B model through Olla
 
 ![Demo: the Critic rejects a report the evidence does not support and the graph corrects it](docs/demo.gif)
 
-Two investigations recorded in the evaluation run, not staged: in both, the Critic rejects the
+Two investigations recorded in evaluation run 2, not staged: in both, the Critic rejects the
 first report with the rule it breaks and the second round reaches the right verdict
 ([`scripts/render_demo.py`](scripts/render_demo.py); [MP4](docs/demo.mp4)).
 
