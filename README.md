@@ -88,6 +88,11 @@ What this says:
   no pattern exists yet) and legitimate purchases away from home (the graph gets 3 of 3, the
   single agent 0 of 3).
 
+The same code (4920573) also runs every week under tracing in
+[llm-evals-observability](https://github.com/DiegoTDDD/llm-evals-observability#live-runs): its
+three runs so far scored the graph 77%, 77% and 80% and the single agent 47%, 47% and 40%, so a
+difference of one case between runs is the model's run-to-run variance, not a change.
+
 By case type (pattern right):
 
 | Case type | Cases | Rules | Single agent | Graph |
