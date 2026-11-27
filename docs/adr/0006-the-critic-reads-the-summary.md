@@ -27,6 +27,10 @@ the share of summaries that state only what the evidence shows, for the single a
 graph.
 
 ## Consequences
+- Run 3: 27 of 30 graph summaries state only what the evidence shows (18 of 30 in run 2 under
+  the same check; 50% for the single agent). Three reports stayed rejected after three rounds
+  (one in run 2): the Reporter kept a wrong claim or, in c19, changed a right pattern while
+  rewriting.
 - More reports go back to the Reporter, so a case may use more of its three rounds.
 - The checks are lexical: a claim worded outside the listed phrases is not judged, and a number
   derived by arithmetic (3 x the 95th percentile) counts as unsupported until it is in the

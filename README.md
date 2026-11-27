@@ -63,35 +63,38 @@ of them outside the home city).
 ## Results
 
 <!-- EVAL:START -->
-Eval run [44537432010](https://github.com/DiegoTDDD/fraud-investigation-agents/actions/runs/44537432010),
+Eval run [46080784981](https://github.com/DiegoTDDD/fraud-investigation-agents/actions/runs/46080784981)
+(run 3, commit [d64fb86](https://github.com/DiegoTDDD/fraud-investigation-agents/commit/d64fb86)),
 qwen2.5:3b on a CPU-only GitHub runner, temperature 0. Full table and one transcript per case
 in [`eval/results.md`](eval/results.md).
 
-| System | Verdict right | Verdict and pattern right | Median seconds per case |
-| --- | --- | --- | --- |
-| Fraud model alone | **97%** | n/a (gives no pattern) | 0 |
-| Rules alone (the Critic's signals) | 83% | **80%** | 0 |
-| Single agent (all checks, one LLM call, no Critic) | 80% | 47% | 24 |
-| **Graph** (Planner, Researcher, Reporter, Critic) | 83% | **77%** | 51 |
+| System | Verdict right | Verdict and pattern right | Summary states only what the evidence shows | Median seconds per case |
+| --- | --- | --- | --- | --- |
+| Fraud model alone | **97%** | n/a (gives no pattern) | n/a | 0 |
+| Rules alone (the Critic's signals) | 83% | 80% | n/a | 0 |
+| Single agent (all checks, one LLM call, no Critic) | 80% | 40% | 50% | 15 |
+| **Graph** (Planner, Researcher, Reporter, Critic) | 87% | **83%** | **90%** | 28 |
 
 What this says:
 
-- **The Critic loop is what makes the language model useful: +30 points** over the same model
-  with the same evidence in a single call (47% → 77%). It sent 21 of 30 reports back at least
-  once; the rework turned 12 wrong answers right and 3 right answers wrong.
-- **The graph matches the rules on 29 of 30 cases** and differs on one (c22, an impossible-travel
-  case it labelled high amount). What it adds is the investigation itself: a plan, numbered
-  evidence and a report that cites it, checked by the Critic.
+- **The Critic loop is what makes the language model useful: +43 points** of pattern accuracy
+  over the same model with the same evidence in a single call (40% → 83%), and 90% of its final
+  summaries say only what the evidence shows, against 50% for the single agent. It sent 16 of
+  30 reports back at least once; the rework turned 9 wrong answers right and 2 right answers
+  wrong.
+- **The graph matches or beats the rules on every case type** (25 of 30 against 24 of 30). What
+  it adds is the investigation itself: a plan, numbered evidence and a report that cites it,
+  checked by the Critic.
 - **The fraud model is the better detector** (97% of verdicts). The agents explain and classify;
   they should not replace the model's decision.
 - **Hard cases** stay hard for every system: the first charge of a card-testing burst (0 of 2,
   no pattern exists yet) and legitimate purchases away from home (the graph gets 3 of 3, the
   single agent 0 of 3).
 
-The same code (4920573) also runs every week under tracing in
+The same code before this change (4920573) also runs every week under tracing in
 [llm-evals-observability](https://github.com/DiegoTDDD/llm-evals-observability#live-runs): its
-three runs so far scored the graph 77%, 80% and 80% and the single agent 47%, 43% and 40%, so a
-difference of one case between runs is the model's run-to-run variance, not a change.
+three runs scored the graph 77%, 80% and 80%, so a difference of one case between runs is the
+model's run-to-run variance, not a change.
 
 By case type (pattern right):
 
@@ -100,9 +103,32 @@ By case type (pattern right):
 | card testing | 6 | 6 | 0 | 6 |
 | card testing, first charge of a burst (hard) | 2 | 0 | 0 | 0 |
 | high amount | 8 | 7 | 8 | 7 |
-| impossible travel | 7 | 5 | 2 | 4 |
-| legitimate | 4 | 3 | 4 | 3 |
+| impossible travel | 7 | 5 | 0 | 5 |
+| legitimate | 4 | 3 | 4 | 4 |
 | legitimate outside the home city (hard) | 3 | 3 | 0 | 3 |
+
+### Run 2 → run 3: the Critic reads the summary
+
+Re-reading run 2's final reports with a summary check found 12 of 30 approved summaries that
+misstated the evidence: c18 cited micro-charges that E3 rules out (0 of 5) and a 2,000 km trip
+that E4 puts at 1,894 km, c13 called R$ 2.58 "several times above" the 95th percentile, c29
+said the model flagged a purchase at probability 0.001. The Critic now checks the summary's
+claims, numbers and evidence ids against the evidence, and when only the wording is wrong it
+asks for a new summary and keeps the verdict
+([d64fb86](https://github.com/DiegoTDDD/fraud-investigation-agents/commit/d64fb86),
+[ADR 0006](docs/adr/0006-the-critic-reads-the-summary.md)).
+
+| | Run 2 ([`eval/history/run2`](eval/history/run2/results.md)) | Run 3 |
+| --- | --- | --- |
+| Graph summaries that state only what the evidence shows (same check on both runs) | 18 of 30 | **27 of 30** |
+| Graph, pattern right | 77% | 83% |
+| Reports still rejected after 3 rounds | 1 | 3 |
+
+The summary gain is the change's effect. The pattern gain is not clearly so: three cases moved
+to right (c17, c22, c24) and one to wrong (c19), within the variance above. The three reports
+still rejected are the cost: the Reporter kept a wrong claim in its summary for three rounds
+(c18, c23), or changed a right pattern while rewriting it (c19), so the check also exposes
+what a 3B model cannot fix.
 
 ### Run 1 → run 2: a regression found in the transcripts and fixed
 
@@ -135,7 +161,7 @@ python scripts/run_eval.py          # eval/results.md and one transcript per cas
 
 ## Tests
 
-`pytest -q -p anyio`: 34 tests. Card facts never look past the alert; every Critic rule
+`pytest -q -p anyio`: 40 tests. Card facts never look past the alert; every Critic rule
 rejects with a specific reason; the graph runs end to end against both MCP servers with a
 scripted model through approval, rejection back to the Reporter, missing evidence back to the
 Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` matches the code.
@@ -147,6 +173,7 @@ Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` mat
 - [ADR 0003](docs/adr/0003-reuse-and-pin.md): reuse the other projects, pinned, and rebuild the data in CI.
 - [ADR 0004](docs/adr/0004-measure-against-baselines.md): measure the agents against the model and plain rules.
 - [ADR 0005](docs/adr/0005-what-the-data-can-and-cannot-show.md): limits of the synthetic data.
+- [ADR 0006](docs/adr/0006-the-critic-reads-the-summary.md): the Critic checks the summary's claims, numbers and ids against the evidence.
 
 ## Limits
 
@@ -154,10 +181,10 @@ Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` mat
   second, so 4.2 hours), so purchase counts and travel speed carry little information; the Critic
   does not use them (ADR 0005).
 - Part of "impossible travel" cannot be told apart from legitimate travel with this data.
-- The Critic checks the verdict, the fraud type and the cited evidence against rules, not that
-  the investigation was complete, and it does not read the free-text summary: an approved report
-  can still misstate the evidence in prose (case c18's summary mentions micro-charges that
-  evidence E3 rules out).
+- The Critic checks the verdict, the fraud type, the cited evidence and the summary's claims and
+  numbers against rules, not that the investigation was complete. The summary check is lexical:
+  a claim worded outside the phrases it knows is not judged, and in run 3 three reports stayed
+  rejected because the 3B Reporter could not write a summary it accepts.
 
 ## Stack
 
