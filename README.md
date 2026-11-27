@@ -90,7 +90,7 @@ What this says:
 
 The same code (4920573) also runs every week under tracing in
 [llm-evals-observability](https://github.com/DiegoTDDD/llm-evals-observability#live-runs): its
-three runs so far scored the graph 77%, 77% and 80% and the single agent 47%, 47% and 40%, so a
+three runs so far scored the graph 77%, 80% and 80% and the single agent 47%, 43% and 40%, so a
 difference of one case between runs is the model's run-to-run variance, not a change.
 
 By case type (pattern right):
