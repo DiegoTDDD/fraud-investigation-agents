@@ -8,8 +8,8 @@
 | --- | --- | --- | --- | --- |
 | model_only | 97% | n/a (no pattern) | 0.0 | 0 |
 | rules_only | 83% | 80% | 0.0 | 0 |
-| single_agent | 80% | 40% | 14.92 | 0 |
-| graph | 87% | 83% | 27.73 | 0 |
+| single_agent | 80% | 40% | 11.32 | 0 |
+| graph | 87% | 83% | 22.94 | 0 |
 
 ## Pattern accuracy by case type
 
