@@ -182,7 +182,7 @@ Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` mat
   does not use them (ADR 0005). Public real fraud data does not fit here: the real card set
   used by [realtime-fraud-detection-ml](https://github.com/DiegoTDDD/realtime-fraud-detection-ml#on-real-card-transactions)
   has anonymised features, no card identifier and no fraud type, so there would be no pattern to
-  investigate and no answer to grade the verdicts against. On that set the fraud model the agents
+  investigate and no answer to grade the verdicts against. On that set the recipe behind the fraud model the agents
   start from reaches a PR-AUC of 0.78, not the 0.99 of the synthetic data.
 - Part of "impossible travel" cannot be told apart from legitimate travel with this data.
 - The Critic checks the verdict, the fraud type, the cited evidence and the summary's claims and
