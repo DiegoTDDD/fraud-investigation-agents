@@ -179,7 +179,11 @@ Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` mat
 
 - The data is synthetic and dense by design (200 cards at the live stream's 10 purchases per
   second, so 4.2 hours), so purchase counts and travel speed carry little information; the Critic
-  does not use them (ADR 0005).
+  does not use them (ADR 0005). Public real fraud data does not fit here: the real card set
+  used by [realtime-fraud-detection-ml](https://github.com/DiegoTDDD/realtime-fraud-detection-ml#on-real-card-transactions)
+  has anonymised features, no card identifier and no fraud type, so there would be no pattern to
+  investigate and no answer to grade the verdicts against. On that set the fraud model the agents
+  start from reaches a PR-AUC of 0.78, not the 0.99 of the synthetic data.
 - Part of "impossible travel" cannot be told apart from legitimate travel with this data.
 - The Critic checks the verdict, the fraud type, the cited evidence and the summary's claims and
   numbers against rules, not that the investigation was complete. The summary check is lexical:
