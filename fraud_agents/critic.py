@@ -11,7 +11,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fraud_agents.schema import Check, Critique, Evidence, Report
+from fraud_agents.schema import Check, Critique, Evidence, FraudType, Report
 
 MIN_MICRO_CHARGES = 3  # card testing: at least this many charges <= 10 BRL in 5 minutes
 HIGH_AMOUNT_RATIO = 3.0  # high amount: at least 3x the card's 95th-percentile purchase
@@ -47,9 +47,9 @@ def signals(evidence: list[Evidence]) -> dict[str, Any]:
     return out
 
 
-def supported_patterns(sig: dict[str, Any]) -> list[str]:
+def supported_patterns(sig: dict[str, Any]) -> list[FraudType]:
     """Patterns the evidence supports on its own, strongest first."""
-    out = []
+    out: list[FraudType] = []
     if sig.get("micro_burst"):
         out.append("card_testing")
     if sig.get("high_amount"):

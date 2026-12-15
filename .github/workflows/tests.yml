@@ -17,5 +17,7 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Lint
         run: ruff check . && ruff format --check .
+      - name: Type check
+        run: mypy
       - name: Tests (both MCP servers in memory, scripted model)
         run: pytest -q -p anyio
