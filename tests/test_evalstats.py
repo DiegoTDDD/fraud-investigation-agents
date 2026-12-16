@@ -46,3 +46,12 @@ def test_mcnemar_with_no_disagreement_is_one():
 def test_mcnemar_needs_paired_lists():
     with pytest.raises(ValueError):
         mcnemar([True], [True, False])
+
+
+def test_describe_names_the_exception_inside_a_task_group():
+    from fraud_agents.evalstats import describe
+
+    inner = TimeoutError("ollama did not answer in 300 s")
+    group = ExceptionGroup("unhandled errors in a TaskGroup", [ExceptionGroup("x", [inner])])
+    assert describe(group) == "TimeoutError: ollama did not answer in 300 s"
+    assert describe(ValueError("bad")) == "ValueError: bad"

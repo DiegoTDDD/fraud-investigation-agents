@@ -6,8 +6,8 @@
 A LangGraph team that investigates card-fraud alerts: a **Planner** chooses what to check, a
 **Researcher** runs the checks through two MCP servers, a **Reporter** writes a verdict that
 cites the evidence, and a **Critic** checks it and sends work back when the evidence does not
-support it. Measured on 30 alerts with known answers against the fraud model alone, plain
-rules and a single LLM call. Everything runs free: a local 3B model through Ollama on a CPU.
+support it. Measured on 150 alerts with known answers against the fraud model alone, plain
+rules and a single LLM call, with 95% intervals and paired tests. Everything runs free: a local 3B model through Ollama on a CPU.
 
 ![Demo: the Critic rejects a report the evidence does not support and the graph corrects it](docs/demo.gif)
 
@@ -56,58 +56,97 @@ Tools, all through MCP:
   [realtime-fraud-detection-ml](https://github.com/DiegoTDDD/realtime-fraud-detection-ml) with
   per-feature reasons.
 
-The 30 cases come from the fraud model's test period: 8 high amount, 8 card testing (2 of them
-the first charge of a burst, before any pattern exists), 7 impossible travel, 7 legitimate (3
-of them outside the home city).
+The 150 cases come from the fraud model's test period: 40 high amount, 40 card testing (10 of
+them the first charge of a burst, before any pattern exists), 35 impossible travel and 35
+legitimate (15 of them outside the home city). Cases c01 to c30 are the original 30, unchanged;
+the rest are sampled from the same groups ([spec 006](specs/006-150-cases/spec.md)).
 
 ## Results
 
 <!-- EVAL:START -->
-Eval run [46080784981](https://github.com/DiegoTDDD/fraud-investigation-agents/actions/runs/46080784981)
-(run 3, commit [d64fb86](https://github.com/DiegoTDDD/fraud-investigation-agents/commit/d64fb86)),
-qwen2.5:3b on a CPU-only GitHub runner, temperature 0. Full table and one transcript per case
-in [`eval/results.md`](eval/results.md).
+Eval run [49709952024](https://github.com/DiegoTDDD/fraud-investigation-agents/actions/runs/49709952024)
+(run 6, commit [fa48c2c](https://github.com/DiegoTDDD/fraud-investigation-agents/commit/fa48c2c)),
+150 cases, qwen2.5:3b on a CPU-only GitHub runner, temperature 0. Full table and one transcript
+per case in [`eval/results.md`](eval/results.md).
 
-| System | Verdict right | Verdict and pattern right | Summary states only what the evidence shows | Median seconds per case |
+| System | Verdict right | Verdict and pattern right (95% interval) | Summary states only what the evidence shows | Median seconds per case |
 | --- | --- | --- | --- | --- |
-| Fraud model alone | **97%** | n/a (gives no pattern) | n/a | 0 |
-| Rules alone (the Critic's signals) | 83% | 80% | n/a | 0 |
-| Single agent (all checks, one LLM call, no Critic) | 80% | 40% | 50% | 15 |
-| **Graph** (Planner, Researcher, Reporter, Critic) | 87% | **83%** | **90%** | 28 |
+| Fraud model alone | **91%** | n/a (gives no pattern) | n/a | 0 |
+| Rules alone (the Critic's signals) | 83% | **79%** (72% to 85%) | n/a | 0 |
+| Single agent (all checks, one LLM call, no Critic) | 83% | 43% (35% to 51%) | 54% | 23 |
+| **Graph** (Planner, Researcher, Reporter, Critic) | 83% | **79%** (72% to 85%) | **82%** | 52 |
+
+Paired on the same cases (exact McNemar test, pattern right):
+
+| Comparison | Only the graph right | Only the other right | p |
+| --- | --- | --- | --- |
+| Graph vs rules alone | 1 | 1 | 1.0 |
+| Graph vs single agent | 66 | 11 | < 0.001 |
 
 What this says:
 
-- **The Critic loop is what makes the language model useful: +43 points** of pattern accuracy
-  over the same model with the same evidence in a single call (40% → 83%), and 90% of its final
-  summaries say only what the evidence shows, against 50% for the single agent. It sent 16 of
-  30 reports back at least once; the rework turned 9 wrong answers right and 2 right answers
-  wrong.
-- **The graph matches or beats the rules on every case type** (25 of 30 against 24 of 30). What
-  it adds is the investigation itself: a plan, numbered evidence and a report that cites it,
-  checked by the Critic.
-- **The fraud model is the better detector** (97% of verdicts). The agents explain and classify;
-  they should not replace the model's decision.
-- **Hard cases** stay hard for every system: the first charge of a card-testing burst (0 of 2,
-  no pattern exists yet) and legitimate purchases away from home (the graph gets 3 of 3, the
-  single agent 0 of 3).
-
-The same code before this change (4920573) also runs every week under tracing in
-[llm-evals-observability](https://github.com/DiegoTDDD/llm-evals-observability#live-runs): its
-three runs scored the graph 77%, 80% and 80%, so a difference of one case between runs is the
-model's run-to-run variance, not a change.
+- **The Critic loop is what makes the language model usable**: the same model with the same
+  evidence goes from 43% to 79% of patterns right, and 82% of its summaries state only what the
+  evidence shows against 54% for a single call. The difference is far outside chance.
+- **The graph does not beat plain rules on the label.** It ties them case for case (one case
+  each way). With 30 cases the earlier runs read 83% against 80% as a small win; 150 cases show
+  there is none. The rules are the Critic's own signals, so the agents can at best reach them on
+  the label; what they add is the investigation itself: a plan, numbered evidence and a written
+  report that cites it, checked before it goes out. That costs about 52 seconds and three model
+  calls per case on a CPU.
+- **The fraud model is the better detector** (91% of verdicts). The agents explain and
+  classify; they should not replace the model's decision.
+- **27 reports were still rejected after 3 rounds** and come back with `approved: false`; a 3B model
+  cannot always write what the evidence supports. One case (c91) failed with a transport error
+  and is counted wrong; its real exception is now logged
+  ([`describe`](fraud_agents/evalstats.py)).
+- **Hard cases** stay hard: the first charge of a card-testing burst (2 of 10 for the rules and
+  the graph; no pattern exists yet) and legitimate purchases away from home (graph 14 of 15,
+  single agent 0 of 15).
 
 By case type (pattern right):
 
 | Case type | Cases | Rules | Single agent | Graph |
 | --- | --- | --- | --- | --- |
-| card testing | 6 | 6 | 0 | 6 |
-| card testing, first charge of a burst (hard) | 2 | 0 | 0 | 0 |
-| high amount | 8 | 7 | 8 | 7 |
-| impossible travel | 7 | 5 | 0 | 5 |
-| legitimate | 4 | 3 | 4 | 4 |
-| legitimate outside the home city (hard) | 3 | 3 | 0 | 3 |
+| card testing | 30 | 30 | 0 | 29 |
+| card testing, first charge of a burst (hard) | 10 | 2 | 0 | 2 |
+| high amount | 40 | 34 | 40 | 34 |
+| impossible travel | 35 | 21 | 4 | 21 |
+| legitimate | 20 | 19 | 20 | 19 |
+| legitimate outside the home city (hard) | 15 | 13 | 0 | 14 |
 
-### Run 2 → run 3: the Critic reads the summary
+### Run 5 → run 6: 150 cases found what 30 could not
+
+Run 5 ([`eval/history/run5`](eval/history/run5/results.md)) was the first on 150 cases, with the
+code of the 30-case runs. The graph scored 71% against 79% for the rules, and the paired test
+said the gap was real: 4 cases only the graph got right, 17 only the rules, p = 0.007.
+
+The transcripts showed why. On 11 impossible-travel cases the Reporter answered high_amount
+three rounds in a row (c19, c95): the evidence showed a flagged purchase hundreds of kilometres
+from the previous one, and the Critic rejected high_amount each time ("needs at least 3x the
+card's 95th percentile") without saying what the evidence did support. The 3B model kept the
+pattern and lowered its confidence. The Critic now names the supported pattern when it rejects
+another, as it already said when the evidence supported none
+([fa48c2c](https://github.com/DiegoTDDD/fraud-investigation-agents/commit/fa48c2c),
+[spec 007](specs/007-critic-names-the-supported-pattern/spec.md)).
+
+| | Run 5 | Run 6 |
+| --- | --- | --- |
+| Graph, pattern right | 71% (63% to 77%) | **79%** (72% to 85%) |
+| Impossible travel right (graph) | 11 of 35 | **21 of 35** |
+| Graph vs rules, paired | 4 vs 17, p = 0.007 | 1 vs 1, p = 1.0 |
+| Cases the rework turned from wrong to right | 39 | **58** |
+| Median seconds per case | 31 | 52 |
+
+The cost is more rounds: 81 reports were approved after the Critic sent them back (58 in run 5)
+and the median time per case rose from 31 to 52 seconds.
+
+The earlier runs below used the original 30 cases. The weekly live runs in
+[llm-evals-observability](https://github.com/DiegoTDDD/llm-evals-observability#live-runs) still
+pin the run-3 code on those 30 cases and score it 83% every week: stable, but a set that small
+cannot show a gap of a few points to the rules, which is what the 150 cases did.
+
+### Run 2 → run 3 (30 cases): the Critic reads the summary
 
 Re-reading run 2's final reports with a summary check found 12 of 30 approved summaries that
 misstated the evidence: c18 cited micro-charges that E3 rules out (0 of 5) and a 2,000 km trip
@@ -130,7 +169,7 @@ still rejected are the cost: the Reporter kept a wrong claim in its summary for 
 (c18, c23), or changed a right pattern while rewriting it (c19), so the check also exposes
 what a 3B model cannot fix.
 
-### Run 1 → run 2: a regression found in the transcripts and fixed
+### Run 1 → run 2 (30 cases): a regression found in the transcripts and fixed
 
 Run 1 ([`eval/history/run1`](eval/history/run1/results.md)) scored 67% for the graph and only 2
 of 7 legitimate cases. The transcripts showed three causes, fixed in
@@ -161,7 +200,7 @@ python scripts/run_eval.py          # eval/results.md and one transcript per cas
 
 ## Tests
 
-`pytest -q -p anyio`: 49 tests. Card facts never look past the alert; every Critic rule
+`pytest -q -p anyio`: 52 tests. Card facts never look past the alert; every Critic rule
 rejects with a specific reason; the graph runs end to end against both MCP servers with a
 scripted model through approval, rejection back to the Reporter, missing evidence back to the
 Researcher, the round cap, and invalid JSON; the diagram in `docs/graph.mmd` matches the code.

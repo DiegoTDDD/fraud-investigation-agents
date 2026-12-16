@@ -37,3 +37,12 @@ def mcnemar(a: list[bool], b: list[bool]) -> dict[str, float | int]:
         tail = sum(math.comb(n, i) for i in range(min(only_a, only_b) + 1)) / 2**n
         p = min(1.0, 2 * tail)
     return {"only_first_right": only_a, "only_second_right": only_b, "p_value": round(p, 4)}
+
+
+def describe(exc: BaseException) -> str:
+    """Name the exception that actually failed. The MCP client runs inside an anyio TaskGroup, so a
+    failure arrives as "ExceptionGroup: unhandled errors in a TaskGroup" (eval run 6, c91), which
+    says nothing; unwrap to the first leaf."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return f"{type(exc).__name__}: {exc}"

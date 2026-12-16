@@ -23,5 +23,8 @@ none. The critic stays rule-based; the reporter still writes the report.
 - [x] T1 Critic rejection names the supported pattern; two unit tests (c19's evidence, and no
       redirect when the claimed pattern is supported).
 - [x] T2 Run 5 archived in eval/history/run5.
-- [ ] T3 Eval run 6 on the same 150 cases; README, ADR and site report runs 5 and 6 honestly,
-      including if the gap to the rules remains.
+- [x] T3 Eval run 6 (49709952024, archived in eval/history/run6): graph 79% = rules 79%, paired 1
+      vs 1, p = 1.0; impossible travel 11 → 21 of 35. README, ADR 0004, site and profile report
+      runs 5 and 6.
+- [x] T4 Eval errors name the real exception, not "unhandled errors in a TaskGroup" (c91 in run 6);
+      unit test.

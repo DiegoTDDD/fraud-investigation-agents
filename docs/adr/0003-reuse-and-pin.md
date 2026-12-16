@@ -10,7 +10,7 @@ transaction history. All already exist in other projects.
 - `sec-mcp-agent` is a dependency pinned to a commit: its `fraud-scoring` MCP server scores
   transactions and its `ChatModel` interface (Ollama or scripted) drives the LLM nodes.
 - `scripts/build_data.sh` generates the transactions and trains the model with
-  realtime-fraud-detection-ml's own code at a pinned commit, then rebuilds the 30 cases and
+  realtime-fraud-detection-ml's own code at a pinned commit, then rebuilds the 150 cases and
   fails if they differ from `cases/cases.json`.
 - Cases come only from the model's test period (the last 20% of the timeline).
 - Cases are stored as card + timestamp, not transaction id. The generator seeds `random` but

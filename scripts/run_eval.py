@@ -34,7 +34,7 @@ from fraud_agents.activity_server import build_server as activity_server  # noqa
 from fraud_agents.activity_server import load_store  # noqa: E402
 from fraud_agents.baselines import model_only, rules_only  # noqa: E402
 from fraud_agents.critic import signals, summary_problems  # noqa: E402
-from fraud_agents.evalstats import mcnemar, wilson  # noqa: E402
+from fraud_agents.evalstats import describe, mcnemar, wilson  # noqa: E402
 from fraud_agents.graph import Investigator, single_agent  # noqa: E402
 from fraud_agents.schema import Report  # noqa: E402
 
@@ -206,7 +206,7 @@ async def run(args: argparse.Namespace) -> None:
                 report, evidence, _ = await single_agent(llm, act, fr, tid)
                 error = None
             except Exception as exc:  # a model timeout fails one case, not the run
-                report, error = None, f"{type(exc).__name__}: {exc}"
+                report, error = None, describe(exc)
                 from fraud_agents.research import alert_evidence, run_check
                 from fraud_agents.schema import ALL_CHECKS
 
@@ -242,7 +242,7 @@ async def run(args: argparse.Namespace) -> None:
             except Exception as exc:
                 row["systems"]["graph"] = {"label": "error", "score": score(case, None),
                                            "seconds": round(time.perf_counter() - t0, 2),
-                                           "error": f"{type(exc).__name__}: {exc}"}  # fmt: skip
+                                           "error": describe(exc)}  # fmt: skip
                 row["fixed_by_rework"] = row["broken_by_rework"] = False
             rows.append(row)
             (EVAL / "transcripts" / f"{case['id']}.md").write_text(transcript(case, row),
