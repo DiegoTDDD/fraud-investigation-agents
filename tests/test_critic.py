@@ -116,3 +116,17 @@ def test_negated_claims_are_not_claims():
         "There is no evidence of a micro-charge burst, an extreme amount, or a flagged purchase "
         "away from home; the purchase is not flagged by the fraud model.")})  # fmt: skip
     assert critique(rep, ev()).approved
+
+
+def test_a_wrong_pattern_is_redirected_to_the_one_the_evidence_supports():
+    # Eval run 5, c19: high_amount on a flagged purchase far from home, three rounds in a row.
+    evidence = ev(amount=1200, p95=2000, city="Curitiba", home="Salvador", flagged=True)
+    c = critique(report(kind="high_amount", ids=["E2"]), evidence)
+    assert not c.approved
+    assert any("supports impossible_travel" in p for p in c.problems), c.problems
+
+
+def test_no_redirect_when_the_claimed_pattern_is_supported():
+    evidence = ev(amount=9000, city="Manaus", flagged=True)
+    c = critique(report(kind="high_amount", ids=["E2"]), evidence)
+    assert not any("The evidence supports" in p for p in c.problems)

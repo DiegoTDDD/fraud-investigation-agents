@@ -20,5 +20,5 @@ two said nothing either way, and the results did not show their uncertainty at a
 - [x] T1 150 cases, first 30 unchanged
 - [x] T2 Intervals and paired tests in results.json and results.md; unit tests
 - [x] T3 Runs 3 and 4 archived
-- [ ] T4 Eval run on the 150 cases
+- [x] T4 Eval run on the 150 cases (run 5, 49691373391, archived in eval/history/run5): graph 71% pattern vs rules 79%, McNemar p = 0.007; vs single agent 43%, p < 0.001
 - [ ] T5 README, ADR, portfolio site and profile from that run

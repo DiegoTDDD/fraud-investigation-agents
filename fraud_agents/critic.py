@@ -47,6 +47,14 @@ def signals(evidence: list[Evidence]) -> dict[str, Any]:
     return out
 
 
+def _why(pattern: FraudType, sig: dict[str, Any]) -> str:
+    return {
+        "card_testing": "a burst of micro-charges just before it",
+        "high_amount": "an amount far above anything this card usually spends",
+        "impossible_travel": "a purchase outside the home city that the fraud model flags",
+    }.get(pattern, "")
+
+
 def supported_patterns(sig: dict[str, Any]) -> list[FraudType]:
     """Patterns the evidence supports on its own, strongest first."""
     out: list[FraudType] = []
@@ -208,6 +216,18 @@ def critique(report: Report, evidence: list[Evidence]) -> Critique:
     for check in ALWAYS_REQUIRED:  # no verdict without the card's normal behaviour and the model
         if check not in sig["checks"]:
             missing.append(check)
+
+    # When the claimed pattern fails but the evidence supports another, name it: in eval run 5 (150
+    # cases) the reporter answered high_amount three times on 11 impossible-travel cases whose
+    # evidence showed a flagged purchase hundreds of km from the last one, because each rejection
+    # said only what was wrong, never what the evidence did show.
+    supported = supported_patterns(sig)
+    if (report.verdict == "fraud" and problems and not missing and supported
+            and report.fraud_type not in supported):  # fmt: skip
+        problems.append(
+            f"The evidence supports {' and '.join(supported)} ({_why(supported[0], sig)}); "
+            "report that pattern unless the evidence rules it out."
+        )
 
     # When the claimed pattern fails and the evidence supports none, say so: in eval run 1 the
     # reporter kept swapping one unsupported pattern for another until it ran out of rounds.
