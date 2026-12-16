@@ -1,4 +1,4 @@
-"""Investigate the 30 cases with four systems and score them against the known answers.
+"""Investigate the cases in cases/cases.json with four systems and score them against the known answers.
 
     model_only    the fraud model's flag (verdict only, no pattern)
     rules_only    the Critic's signals in a fixed order, no language model
@@ -34,6 +34,7 @@ from fraud_agents.activity_server import build_server as activity_server  # noqa
 from fraud_agents.activity_server import load_store  # noqa: E402
 from fraud_agents.baselines import model_only, rules_only  # noqa: E402
 from fraud_agents.critic import signals, summary_problems  # noqa: E402
+from fraud_agents.evalstats import mcnemar, wilson  # noqa: E402
 from fraud_agents.graph import Investigator, single_agent  # noqa: E402
 from fraud_agents.schema import Report  # noqa: E402
 
@@ -68,6 +69,16 @@ def summarize(rows: list[dict]) -> dict[str, Any]:
         ok = [x["summary_ok"] for x in s if x.get("summary_ok") is not None]
         if system in {"single_agent", "graph"} and ok:
             out[system]["summary_faithful_rate"] = round(sum(ok) / len(ok), 3)
+    for system in SYSTEMS:
+        for metric in ("verdict", "pattern"):
+            hits = [r["systems"][system]["score"][metric] for r in rows]
+            low, high = wilson(sum(hits), len(hits))
+            out[system][f"{metric}_95ci"] = [round(low, 3), round(high, 3)]
+    pattern = {s: [r["systems"][s]["score"]["pattern"] for r in rows] for s in SYSTEMS}
+    out["paired"] = {
+        "graph_vs_rules_only": mcnemar(pattern["graph"], pattern["rules_only"]),
+        "graph_vs_single_agent": mcnemar(pattern["graph"], pattern["single_agent"]),
+    }
     by_kind: dict[str, dict[str, list[bool]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         kind = r["expected_type"] + (" (hard)" if r["difficulty"].startswith("hard") else "")
@@ -118,6 +129,15 @@ def write_markdown(summary: dict, rows: list[dict], model: str) -> None:
         pattern = "n/a (no pattern)" if s == "model_only" else pct(x["pattern_accuracy"])
         lines.append(f"| {s} | {pct(x['verdict_accuracy'])} | {pattern} | "
                      f"{x['median_seconds']} | {x['errors']} |")  # fmt: skip
+    ci = lambda v: f"{100 * v[0]:.0f}% to {100 * v[1]:.0f}%"  # noqa: E731
+    lines += ["", "## How sure these numbers are", "",
+              "95% Wilson intervals of the pattern accuracy: "
+              + "; ".join(f"{s} {ci(summary[s]['pattern_95ci'])}" for s in SYSTEMS[1:]) + ".", "",
+              "Paired comparison on the same cases, pattern right (exact McNemar test):", ""]  # fmt: skip
+    for name, v in summary["paired"].items():
+        first, second = name.split("_vs_")
+        lines.append(f"- {first} vs {second}: only {first} right in {v['only_first_right']} cases, "
+                     f"only {second} in {v['only_second_right']}, p = {v['p_value']}")  # fmt: skip
     lines += ["", "## Pattern accuracy by case type", "",
               "| Case type | Cases | " + " | ".join(SYSTEMS[1:]) + " |",
               "| --- | --- | " + " | ".join("---" for _ in SYSTEMS[1:]) + " |"]  # fmt: skip
